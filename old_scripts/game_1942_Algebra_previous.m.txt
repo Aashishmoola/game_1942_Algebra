@@ -13,30 +13,38 @@ proj_sprite = 12 * 32 + 13;
 enemy_sprite = 23 * 32 + 16;
 
 SCREEN = get(0, "ScreenSize");
-SCREEN_W = SCREEN(3);
-SCREEN_H = SCREEN(4);
+SCREEN_W_PX = SCREEN(3);
+SCREEN_H_PX = SCREEN(4);
+
 
 % Size of the game
-NUM_ROWS = 40;
-NUM_COLS = 40;
+NUM_ROWS = 60;
+NUM_COLS = round(NUM_ROWS * 16/9);  % Using 16 by 9 screen ratio
 DIVIDER_COL = round(0.75 * NUM_COLS);
 
-% Sprite size
+
+% These sizes are limited by the supplied dimensions of the reference sheet
 SPRITE_W_PX = 16;
 SPRITE_H_PX = 16;
-SPRITE_SCALE_F = 2;
+
+
 BG_COLOR = [45, 45, 45];
 
+% Calcutaing appropriate zoom 
+ZOOM = max(1, floor(0.9 * min(SCREEN_W_PX, SCREEN_H_PX) / max(NUM_ROWS * SPRITE_H_PX, NUM_COLS * SPRITE_W_PX)));
 
 % Create the game scene
-game_scene = simpleGameEngine("resources/retro_pack.png", SPRITE_H_PX, SPRITE_W_PX, SPRITE_SCALE_F, BG_COLOR);
+game_scene = simpleGameEngine("resources/retro_pack.png", SPRITE_H_PX, SPRITE_W_PX, ZOOM, BG_COLOR);
 
 % Create the game
 world = blank_sprite * ones(NUM_ROWS, NUM_COLS);
 
-player_position = 3;
+% Player variables
+PLAYER_H = 1;
+PLAYER_W = 1;
+PLAYER_POS = [NUM_ROWS - 1, DIVIDER_COL / 2];
 
-world(18, player_position) = player_sprite;
+world(INI_PLAYER_X_POS, INI_PLAYER_Y_POS) = player_sprite;
 % Projectile state (plain variables, no classes)
 proj_row = 4;
 proj_col = 4;
@@ -73,7 +81,7 @@ while true
     end
 
     %Set player position
-    world(18, player_position) = player_sprite;
+    world(PLAYER_POS[1], PLAYER_POS[2]) = player_sprite;
 
     % Projectile movement logic
     % Runs on its own clock, so the projectile falls on schedule no matter

@@ -1,0 +1,190 @@
+================================================================================
+state.txt - the data contract between modules
+1942 Algebra Game (Aashish & Ryan)
+================================================================================
+
+HOW TO USE THIS FILE
+  - Three structs move between modules: cfg, game and in.
+  - If you add a field, add it here in the same commit. A field that exists
+    in code but not in this file is the thing that breaks the other person's
+    half of the project.
+  - Types: double unless stated. "logical" means true/false. "char" means a
+    character array in single quotes, not a string object.
+
+THE ONE RULE
+  - cfg      : built once, read by everyone, written by nobody.
+  - game     : written ONLY by main.m, updateWorld.m and updateQuiz.m.
+               Read-only inside renderFrame.m, drawPanel.m and drawText.m.
+  - in       : built once per frame by readInput, read by the logic files.
+  - Signatures:
+        game        = updateWorld(game, in, cfg)
+        game        = updateQuiz(game, in, cfg)
+        cells       = cellsOf(ent)
+        [bg, fg]    = renderFrame(game, cfg)
+        [bg, fg]    = drawPanel(bg, fg, game, cfg)
+        grid        = drawText(grid, row, col, str, cfg)
+
+
+================================================================================
+1. cfg  -  from gameConfig(), never changes
+================================================================================
+
+  cfg.NUM_ROWS        double   grid height in tiles
+  cfg.NUM_COLS        double   grid width in tiles
+  cfg.DIVIDER_COL     double   column of the vertical wall
+  cfg.PLAYER_ROW      double   row the player plane sits on
+  cfg.PANEL_COL0      double   first column text may be written to
+
+  cfg.SHEET_FILE      char     path to the sprite sheet
+  cfg.SPRITE_W        double   16
+  cfg.SPRITE_H        double   16
+  cfg.SHEET_COLS      double   32, sprites per sheet row
+  cfg.ZOOM            double   integer magnification
+  cfg.BG_COLOR        1x3      RGB 0-255
+
+  cfg.SPR.<name>      double   a single sprite id
+                               blank, wall, bulletUp, bulletDown, ocean
+
+  cfg.FONT.<name>     double   first sprite id of a character run
+                               digit0 948, alphaA 980, alphaN 1012,
+                               colon 958, dot 959, pct 960,
+                               bang 820, quest 822, cross 825, space 1
+
+  cfg.SHAPE.<name>    matrix   sprite ids, 0 = empty cell
+                               player, enemy, boss
+  cfg.HITBOX.<name>   matrix   same size as SHAPE, 1 = a hit counts here
+
+  cfg.SPEED.<name>    double   tiles per frame, may be fractional
+                               playerStep, bulletUp, bulletDown, enemyDrift
+
+  cfg.CADENCE.<name>  double   frames; used as mod(frameCount, n) == 0
+                               fire, spawn, bgScroll, tick
+
+  cfg.FRAME_SECONDS   double   pause() at the end of each frame
+  cfg.START_HP        double
+  cfg.START_SHIELD    double
+  cfg.MAX_SHIELD      double
+  cfg.INVULN_FRAMES   double   frames of immunity after a hit
+  cfg.BAND_LEN        double   questions per concept band
+  cfg.TIME_START      double   seconds on the timer at band 1
+  cfg.TIME_FLOOR      double   shortest the timer may ever be
+  cfg.MISS_REVIEW     double   consecutive misses before the review
+
+
+================================================================================
+2. game  -  the whole mutable state of a run
+================================================================================
+
+  game.state        char   one of:
+                             'menu' 'playing' 'paused' 'gameover' 'win' 'results'
+                           Only main.m assigns this.
+  game.frameCount   double integer, +1 per frame while 'playing'.
+                           Every cadence is mod(frameCount, n) == 0.
+
+  --- player (one entity, written by updateWorld and updateQuiz) ---
+  game.player.row     double  may be fractional; cellsOf rounds it
+  game.player.col     double  may be fractional
+  game.player.hp      double  0 ends the run
+  game.player.shield  double  absorbed before hp, 0..cfg.MAX_SHIELD
+  game.player.invuln  double  frames of immunity left, 0 = can be hit, prevent same projectile from being registered as muliple hits
+  game.player.shape   matrix  normally cfg.SHAPE.player
+  game.player.penalty double  extra frames of movement delay from a wrong
+                              answer; 0 when controls are clean
+
+  --- bullets (PARALLEL VECTORS, all the same length 1xN) ---
+  Why vectors: homogeneous, and one line moves all of them.
+      b.row = b.row - b.vr;
+      keep  = b.row >= 2 & b.row <= cfg.NUM_ROWS - 1;
+      b.row = b.row(keep); b.col = b.col(keep); ...  (every field, same mask)
+  game.bullets.row    1xN double
+  game.bullets.col    1xN double
+  game.bullets.vr     1xN double  rows per frame, negative = upward
+  game.bullets.owner  1xN double  1 = player, 2 = enemy
+  game.bullets.decoy  1xN logical true = harmless, used to make a wrong
+                              answer survivable
+  An empty set is zeros(1,0) in every field, never [].
+
+  --- enemies (STRUCT ARRAY, 1xN) ---
+  Why a struct array: they differ from each other and the loop is short.
+  game.enemies(i).row      double
+  game.enemies(i).col      double
+  game.enemies(i).hp       double
+  game.enemies(i).shape    matrix
+  game.enemies(i).pattern  char    'dive' | 'sweep' | 'hold'
+  game.enemies(i).phase    double  free counter the pattern owns
+  game.enemies(i).fireAt   double  frameCount at which it next fires
+  game.enemies(i).isBoss   logical
+  An empty set is a 1x0 struct array WITH every field named.
+
+  --- quiz (written by updateQuiz only) ---
+  game.quiz.active     logical  a question is on screen
+  game.quiz.prompt     char     e.g. '3X PLUS 4 EQUALS 19'
+  game.quiz.options    1x3 cell of char, the three choices
+  game.quiz.answer     double   index 1..3 of the correct option
+  game.quiz.mechanic   char     'move' | 'shield' | 'fire'
+  game.quiz.timeLeft   double   seconds remaining
+  game.quiz.timeTotal  double   seconds the timer started at
+  game.quiz.solution   char     worked solution, shown after a miss
+  game.quiz.band       double   concept band, 1 = one-step
+  game.quiz.qInBand    double   0..cfg.BAND_LEN
+  game.quiz.missStreak double   consecutive wrong answers
+  game.quiz.typed      char     buffer for typed entry, '' when unused
+
+  --- progression and feedback ---
+  game.score          double
+  game.highScore      double  loaded by main at startup
+  game.level          double
+  game.message        char    one line shown in the panel, '' when none
+  game.messageFrames  double  frames left to show it, 0 = hide
+
+
+================================================================================
+3. in  -  one frame of input, from readInput (local to main.m)
+================================================================================
+
+  in.left    logical
+  in.right   logical
+  in.fire    logical
+  in.pause   logical
+  in.quit    logical
+  in.choice  double   0 = no answer key, else 1, 2 or 3
+  in.anyKey  logical  true if anything at all is down
+
+  Every field is always present. Never return a partly built in struct.
+
+
+================================================================================
+4. Grids  -  what the display modules pass around
+================================================================================
+
+  bg   NUM_ROWS x NUM_COLS double, sprite ids, no zeros.
+       Static terrain and the scrolling ocean. Drawn under everything.
+  fg   NUM_ROWS x NUM_COLS double, sprite ids, cfg.SPR.blank where nothing
+       is drawn. Cleared and repainted every frame.
+
+  Both are passed to drawScene(scene, bg, fg).
+  Nothing is ever erased by writing a blank tile over it in place: the
+  foreground is rebuilt from scratch each frame instead.
+
+  Painter's order inside renderFrame, strictly:
+       background -> power-ups -> enemies -> bullets -> player -> explosions
+
+
+================================================================================
+5. Entities and cellsOf
+================================================================================
+
+  An "entity" is any struct with .row, .col and .shape. The player and each
+  element of game.enemies both qualify.
+
+  cells = cellsOf(ent)
+      in  : ent struct with .row .col .shape
+      out : Nx2 double, integer [row col] per occupied cell
+
+  - .row and .col are the TOP-LEFT anchor, for every entity, always.
+  - cellsOf is the only place in the project that rounds. That is what
+    stops collision and drawing from disagreeing about where a thing is.
+  - Collision is a set intersection:
+        hit = ~isempty(intersect(cellsOf(a), cellsOf(b), 'rows'));
+  - A bullet is one cell, so the cheap form is:
+        hit = ismember([round(b.row) round(b.col)], cellsOf(player), 'rows');
