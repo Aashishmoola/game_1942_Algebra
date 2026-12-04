@@ -1,98 +1,84 @@
 function cfg = gameConfig()
-% GAMECONFIG  Every constant in the game, in one struct.
-%
-% INPUT
-%   - none
-%
-% OUTPUT
-%   - cfg : struct, see state.txt section 1
-%
-% LOGIC
-%   - Build and return the struct. No logic, no state, no side effects.
-%   - Called once by main before the loop. Never call it inside the loop:
-%     it is cheap but it is not free, and nothing in it changes.
-%
-% RULE
-%   - This is the only file in the project where a number is written down.
-%     A literal anywhere else is a bug waiting to be found twice.
+% Every constant in the game, in one struct.
 
-% ---- Grid --------------------------------------------------------------
-% - NUM_ROWS around 30, not 60: at 60 rows the zoom floors to 1 and every
-%   frame alpha-blends 6420 tiles. See section 1 of the design doc.
-% - DIVIDER_COL splits playfield (left) from panel (right).
+%% Grid
 cfg.NUM_ROWS    = 30;
-cfg.NUM_COLS    = round(30 * 16 / 9);
+cfg.NUM_COLS    = round(30 * 16 / 9);                % Using 16:9 aspect ratio
 cfg.DIVIDER_COL = round(0.75 * cfg.NUM_COLS);
-cfg.PLAYER_ROW  = cfg.NUM_ROWS - 3;      % near the bottom, as Lab 1 Part 7 shows
-cfg.PANEL_COL0  = cfg.DIVIDER_COL + 2;   % first column text may be written to
+cfg.PLAYER_ROW  = cfg.NUM_ROWS - 3;                  % At the bottom of playfeild (3 tall: rows 27-29)
 
-% ---- Sprite sheet ------------------------------------------------------
-% - retro_pack.png is a 32 x 32 grid of 16 x 16 sprites.
-% - Sprite id = row * SHEET_COLS + col + 1, zero-based row and col.
-cfg.SHEET_FILE = 'resources/retro_pack.png';
+%% HUD strip 
+cfg.HUD_ROW0        = 2;                             % first HUD row, under the top wall
+cfg.HUD_COL0        = 2;                             % first column inside the left wall
+cfg.HUD_ROWS        = 2;                             % how tall the strip is
+cfg.HUD_DIVIDER_ROW = cfg.HUD_ROW0 + cfg.HUD_ROWS;   % 4, wall between HUD and playfield
+cfg.FIELD_ROW0      = cfg.HUD_DIVIDER_ROW + 1;       % 5, first playable row
+
+%% Sprite sheet 
+%  retro_pack_custom is retro_pack.png (32 x 32 grid of 16 x 16 sprites) plus extra rows appended at the bottom for custom art.
+cfg.SHEET_FILE = 'resources/retro_pack_custom.png';
 cfg.SPRITE_W   = 16;
 cfg.SPRITE_H   = 16;
 cfg.SHEET_COLS = 32;
 cfg.BG_COLOR   = [45, 45, 45];
 
-% ---- Zoom --------------------------------------------------------------
-% - Compare each screen dimension against its OWN scene dimension, then
-%   take the smaller ratio. The old formula compared min(screen) against
-%   max(scene) and floored to 0 on every normal display.
-% - TODO: compute from get(0,'ScreenSize') using the rule above.
+%% Zoom TODO (Implement to player screen size)
 cfg.ZOOM = 2;
 
-% ---- Sprite ids --------------------------------------------------------
-% - SPR holds single tiles. SHAPE holds multi-tile layouts.
+%% Sprite ids 
+% NOTE: SPR holds single tiles while SHAPE holds multitile layouts.
 cfg.SPR.blank       = 1;
 cfg.SPR.wall        = 555;
-cfg.SPR.bulletUp    = 12 * cfg.SHEET_COLS + 13;
-cfg.SPR.bulletDown  = 12 * cfg.SHEET_COLS + 13;   % TODO: pick a distinct tile
-cfg.SPR.ocean       = 1;                          % TODO: pick a water tile
+cfg.SPR.bulletUp    = 1035;                       % player shot, thick blue vert line
+cfg.SPR.bulletDown  = 1036;                       % enemy shot, thick red vert line
+cfg.SPR.ocean       = 1;                          % TODO: pick a appr tile
+cfg.SPR.hudBg       = 1;                          % blank, so BG_COLOR shows behind the HUD
+cfg.SPR.heartHp     = 22 * cfg.SHEET_COLS + 24;   % 728, solid red heart
+cfg.SPR.heartShield = 21 * cfg.SHEET_COLS + 26;   % 698, grey outline heart. TODO: blue heart from the custom sheet
 
-% ---- Font --------------------------------------------------------------
-% - Character tiles found in the sheet. drawText maps chars to these.
-% - There is no +, -, = or / anywhere in retro_pack.png. Either add four
-%   glyphs to a copy of the sheet or overlay MATLAB text() for equations.
-cfg.FONT.digit0 = 948;    % '0'..'9' are 948..957
-cfg.FONT.alphaA = 980;    % 'A'..'M' are 980..992
-cfg.FONT.alphaN = 1012;   % 'N'..'Z' are 1012..1024
-cfg.FONT.colon  = 958;
-cfg.FONT.dot    = 959;
-cfg.FONT.pct    = 960;
-cfg.FONT.bang   = 820;
-cfg.FONT.quest  = 822;
-cfg.FONT.cross  = 825;
-cfg.FONT.space  = 1;
+%% Scrolling background 
+S = load('resources/bg_map.mat', 'bgMap');
+cfg.BG_MAP = S.bgMap;
 
-% ---- Entity shapes -----------------------------------------------------
-% - A shape is a small matrix of sprite ids. 0 means "no tile here".
-% - The anchor of an entity is its TOP-LEFT cell, always, for every entity.
-% - HITBOX is a second matrix the same size: 1 where a hit counts. Keep it
-%   smaller than SHAPE so wingtips forgive, as 1942 does.
-cfg.SHAPE.player  = 243;   % TODO: e.g. [0 p 0; p p p; 0 p 0] with p = player tile, 1x1 for now
-cfg.HITBOX.player = 1;    % same size as shape for now
-cfg.SHAPE.enemy   = [];
-cfg.HITBOX.enemy  = [];
+%% Entity shapes 
+cfg.SHAPE.player  = [1025 1026;    
+                     1027 1028;    
+                     1029 1030];   
+cfg.SHAPE.playerShield = [1037 1038;   
+                          1039 1040;   
+                          1041 1042];  
+cfg.HITBOX.player = [1 1;
+                     1 1;
+                     0 0];         
+cfg.SHAPE.enemy   = [1031 1032;    
+                     1033 1034];   
+cfg.HITBOX.enemy  = ones(2);
 cfg.SHAPE.boss    = [];
 cfg.HITBOX.boss   = [];
 
-% ---- Speeds (tiles per frame, doubles) ---------------------------------
-% - Positions are doubles. Only cellsOf rounds. That is how a 0.4 bullet
-%   and a 0.15 plane can share one grid.
+%%  Speeds 
+%  in tiles per frame, doubles 
 cfg.SPEED.playerStep  = 1;
 cfg.SPEED.bulletUp    = 0.8;
 cfg.SPEED.bulletDown  = 0.4;
 cfg.SPEED.enemyDrift  = 0.15;
 
-% ---- Cadences (frames; used as mod(frameCount, n) == 0) ----------------
-% - One integer counter drives all of these. No separate timers.
-cfg.CADENCE.fire     = 8;
+%%  Cadences 
+% frames, used as mod(frameCount, cadence) == 0)    
 cfg.CADENCE.spawn    = 45;
 cfg.CADENCE.bgScroll = 6;
-cfg.CADENCE.tick     = 20;   % one second of question timer at 20 fps
+cfg.CADENCE.tick     = 20;   
 
-% ---- Rules -------------------------------------------------------------
+%%  Enemies 
+cfg.ENEMY.HP           = 1;      % TODO: scale with game.quiz.band
+cfg.ENEMY.WAVE_SIZE    = 2;      % enemies per spawn
+cfg.ENEMY.FIRE_GAP     = 30;     % frames between shots, minimum
+cfg.ENEMY.FIRE_JITTER  = 30;     % extra random frames on top of the gap
+cfg.ENEMY.SWEEP_STEP   = 0.3;    % tiles per frame at the peak of a swing
+cfg.ENEMY.SWEEP_RATE   = 0.1;    % radians of phase per frame
+cfg.ENEMY.DECOY_CHANCE = 0.25;   % fraction of enemy shots that are harmless
+
+%%  Rules 
 cfg.FRAME_SECONDS = 0.05;
 cfg.START_HP      = 3;
 cfg.START_SHIELD  = 0;
@@ -102,4 +88,6 @@ cfg.BAND_LEN      = 5;    % questions per concept band
 cfg.TIME_START    = 20;   % seconds on the timer at band 1
 cfg.TIME_FLOOR    = 8;    % never tighter than this
 cfg.MISS_REVIEW   = 3;    % consecutive misses before the review appears
+cfg.FIRE_DELAY    = 8; 
+cfg.GAME_SCORE_INC= 10;
 end

@@ -80,11 +80,6 @@ function q = makeQuestion(band, cfg)
 %     beat two random numbers, because they tell you what went wrong.
 %   - Shuffle the three options and record which index is correct.
 %   - Build .solution as the worked steps, one short line.
-%
-% CONSTRAINTS
-%   - The sprite font has no + - = / characters, so prompts are spelled
-%     in words for now: 'PLUS', 'MINUS', 'EQUALS', 'OVER'. If four glyphs
-%     are added to the sheet, only this function and drawText change.
 
 % TODO: implement
 end

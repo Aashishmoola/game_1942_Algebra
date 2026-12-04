@@ -32,7 +32,7 @@ BG_COLOR = [45, 45, 45];
 ZOOM = max(1, floor(0.9 * min(SCREEN_W_PX, SCREEN_H_PX) / max(NUM_ROWS * SPRITE_H_PX, NUM_COLS * SPRITE_W_PX)));
 
 % Create the game scene
-game_scene = simpleGameEngine("resources/retro_pack.png", SPRITE_H_PX, SPRITE_W_PX, ZOOM, BG_COLOR);
+game_scene = simpleGameEngine("../resources/retro_pack.png", SPRITE_H_PX, SPRITE_W_PX, ZOOM, BG_COLOR);
 
 % Playfield limits: column 1 and the divider are wall
 COL_MIN = 2;

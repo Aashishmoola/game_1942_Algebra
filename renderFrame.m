@@ -1,79 +1,92 @@
 function [bg, fg] = renderFrame(game, cfg)
-% RENDERFRAME  Build the two sprite grids for this frame's playfield.
-%
-% INPUT
-%   - game : struct, READ ONLY       (see state.txt section 2)
-%   - cfg  : struct of constants     (see state.txt section 1)
-%
-% OUTPUT
-%   - bg : NUM_ROWS x NUM_COLS sprite ids, the static world and the ocean
-%   - fg : NUM_ROWS x NUM_COLS sprite ids, every moving thing,
-%          cfg.SPR.blank wherever nothing is drawn
-%
-% WHAT THIS FILE MAY NOT DO
-%   - No assignment into game. Not one field. If a value is needed and is
-%     not already in game, it belongs in the logic layer, not here.
-%   - No keyboard, no pause, no call to drawScene. main calls that, once,
-%     after drawPanel has had its turn.
-%
-% LOGIC
-%   1. Background
-%      - Start bg as cfg.SPR.ocean everywhere.
-%      - Scroll it: offset = mod(floor(game.frameCount / cfg.CADENCE.bgScroll), cfg.NUM_ROWS)
-%        and roll the rows by that offset. The scroll is a pure function of
-%        frameCount, so there is no scroll state to keep anywhere.
-%      - Draw the perimeter wall and the divider column over the ocean.
+% Build the two sprite grids for this frame's playfield.
 
     bg = cfg.SPR.ocean * ones(cfg.NUM_ROWS, cfg.NUM_COLS); % Fill with bg sprite
+    bg(cfg.HUD_ROW0:cfg.HUD_DIVIDER_ROW - 1, 1:cfg.DIVIDER_COL) = cfg.SPR.hudBg; % HUD strip backdrop
+
+    % Scrolling bg 
+    map_h      = size(cfg.BG_MAP, 1);                 % 224 map rows
+    field_rows = cfg.FIELD_ROW0:cfg.NUM_ROWS - 1;     % screen rows 5 - 29
+    field_cols = 2:cfg.DIVIDER_COL - 1;               % screen cols 2 - 39, BG_MAP's width
+
+    % Map rows scrolled so far. Grows by 1 every bgScroll frames.
+    scroll = mod(floor(game.frameCount / cfg.CADENCE.bgScroll), map_h);
+
+    % Map row shown on each screen row, top to bottom. Subtracting scroll
+    % moves the window up the map; mod wraps it; +1 for 1-based indexing.
+    map_rows = mod((0:numel(field_rows) - 1) - scroll, map_h) + 1;
+
+    bg(field_rows, field_cols) = cfg.BG_MAP(map_rows, :);
     bg([1 end], :) = cfg.SPR.wall; % Top and bottom
     bg(:, [1 end]) = cfg.SPR.wall; % Left and right wall
     bg(:, cfg.DIVIDER_COL) = cfg.SPR.wall; % Divider wall
+    bg(cfg.HUD_DIVIDER_ROW, 1:cfg.DIVIDER_COL) = cfg.SPR.wall; % Wall under the HUD strip
 
-%   2. Foreground, cleared then painted in PAINTER'S ORDER
-%        power-ups -> enemies -> bullets -> player -> explosions
-%      - Clear first: fg = cfg.SPR.blank everywhere. Nothing is ever erased
-%        by writing a blank over one tile; the whole grid is rebuilt.
-%      - Order is what stops a bullet vanishing behind the plane that fired
-%        it, and what keeps an explosion on top of everything.
+%   2. Foreground, cleared then painted in PAINTER'S ORDER enemies -
 
+    % Create the blank sprite bg 
     fg = cfg.SPR.blank * ones(cfg.NUM_ROWS, cfg.NUM_COLS);
 
+    % Render the enemies
+    for enemy_index = 1:numel(game.enemies)
+        fg = stamp(fg, game.enemies(enemy_index), cfg);
+    end
 
-    fg = stamp(fg, game.player, cfg);
-%   3. Stamping an entity
-%      - cells = cellsOf(ent) gives the occupied cells.
-%      - For each cell, write the matching non-zero value of ent.shape.
-%      - Skip any cell outside the playfield rather than clipping with an
-%        error; an enemy half off the top edge is normal.
-%      - Flash the player while game.player.invuln > 0: stamp it only on
-%        alternate frames, mod(game.frameCount, 6) < 3. That is how the
-%        player sees that the hit registered.
-%
-% CONSTRAINTS
-%   - Write only to columns 1 .. cfg.DIVIDER_COL. The panel belongs to
-%     drawPanel and this function must not touch it.
-%   - Both grids must come back full of valid sprite ids. A zero anywhere
-%     makes drawScene index the sprite cell array with 0 and error.
+    % Render all the bullets (Parallel vectors)
 
-% TODO: implement
+    for b_index = 1:numel(game.bullets.row)
+
+        % Get the row and col, round as they have subunit precision and not using cellsOf
+        row = round(game.bullets.row(b_index));
+        col = round(game.bullets.col(b_index));
+
+        % Check within the playfield interior, so nothing is drawn over a wall
+        % (bug: incase enemy fires when at last row, updateWorld bounds check only next frame)
+        if row < cfg.FIELD_ROW0 || row > cfg.NUM_ROWS - 1 || col < 2 || col > cfg.DIVIDER_COL - 1
+            continue;
+        end
+
+        % Assign the correct sprite based on bullet owner
+        if game.bullets.owner(b_index) == 1
+            id = cfg.SPR.bulletUp;
+        else 
+            id = cfg.SPR.bulletDown;
+        end
+
+        % Render to fg without stanmp as it is only 1 tile
+        fg(row, col) = id;
+    end
+
+    % Set player drawn to the correct sprite reference
+    player_drawn = game.player;
+    if game.player.shield > 0
+        player_drawn.shape = cfg.SHAPE.playerShield;
+    end
+
+    % Render the player on the playField
+    fg = stamp(fg, player_drawn, cfg);
 
 end
 
 
 function fg = stamp(fg, ent ,cfg)
+    % Get the position of the enitity
     cells = cellsOf(ent);
 
-    % Get the sprite ID's that matches the cells N X 2 output by row for its intended pos
-    spr_ids = ent.shape(ent.shape ~= 0); % vals -> 1 X N
+    % Get the sprite ID's that matches the cells N X 2 output by row for its intended pos vals -> 1 X N
+    % AKA index with mask for non-zero vals gets all the vals as col v
+    spr_ids = ent.shape(ent.shape ~= 0); 
     
     for index = 1:size(cells, 1) % from 1 to N
-        r = cells(index : 1);
-        c = cells(index : 2);
+        r = cells(index, 1);
+        c = cells(index, 2);
 
-        if r < 1 || r > cfg.NUM_ROWS || c < 1 || c > cfg.DIVIDER_COL
-            break;
+        % Bounds check
+        if r < cfg.FIELD_ROW0 || r > cfg.NUM_ROWS - 1 || c < 2 || c > cfg.DIVIDER_COL - 1
+            continue;
         end
 
+        % Output the code so that the 
         fg(r,c) = spr_ids(index);
     end
 end

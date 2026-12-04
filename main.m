@@ -1,89 +1,65 @@
 % MAIN  Entry point for the 1942-style algebra game.
-%
-% Run this file. Nothing else is run directly.
-%
-% RESPONSIBILITY
-%   - Owns the frame loop and the state machine, and nothing else.
-%   - No gameplay arithmetic here, no drawing here. Those belong to the
-%     logic files and the display files respectively.
-%
-% INPUT
-%   - none (entry point)
-%
-% OUTPUT
-%   - none (draws to the figure, writes highscore.txt on exit)
-%
-% LOCAL FUNCTIONS (bottom of this file; nothing else calls them)
-%   - readInput      : figure keystate -> in struct
-%   - newGame        : fresh game struct
-%   - loadHighScore  : read highscore.txt, 0 if missing
-%   - saveHighScore  : write highscore.txt
-%   - endConditions  : hp <= 0 -> gameover, boss dead -> win
-%
-% CALLS
-%   - gameConfig              -> cfg          (once, before the loop)
-%   - updateWorld, updateQuiz  (logic,   write game)
-%   - renderFrame, drawPanel   (display, read game only)
-%   - drawScene                (simpleGameEngine)
-%
-% DATA
-%   - Every field of cfg, game and in is specified in state.txt.
-
 clc;
 clear;
 close all;
 
-% ---- Setup -------------------------------------------------------------
-% - Build cfg once. Every constant in the game lives in gameConfig.
-% - Build the scene once. Never rebuild it inside the loop.
-% - Build the starting game struct, then overwrite its high score from disk.
+%% Setup 
+% Create a new game and the scene, initialise config struct
 cfg   = gameConfig();
 scene = simpleGameEngine(cfg.SHEET_FILE, cfg.SPRITE_H, cfg.SPRITE_W, cfg.ZOOM, cfg.BG_COLOR);
 game  = newGame(cfg);
-game.highScore = loadHighScore();
 
-% ---- Frame loop --------------------------------------------------------
-% One pass of this loop is one frame. The three blocks below are the three
-% bands of the architecture diagram, in order, and they never interleave.
+
+%% Frame loop 
+% Last frame's input, so a held key can be told apart from a new press.
+% Need to initalise input for first run
+prev_in = readInput(scene);
+
 while true
+    % Start timer such that the pause between each loop is dynamic 
+    frame_start = tic; 
 
-    % 1. INPUT ----------------------------------------------------------
-    % - Read the keyboard exactly once per frame, into a struct.
-    % - After this line nothing else in the program reads the keyboard.
+    % Read input
     in = readInput(scene);
     if in.quit
         break;
     end
 
-    % 2. LOGIC ----------------------------------------------------------
-    % - Advance frameCount first: every cadence in the game is
-    %   mod(game.frameCount, n) == 0, so it must tick before anything reads it.
-    % - 'playing' is the only state that simulates. The others only wait
-    %   for a key, so they fall through to the display block unchanged.
-    % - Order matters: world before quiz, because applying an answer may
-    %   teleport the player, and that should land on the next frame's
-    %   collision check, not this one's.
+    %
+    pause_pressed = in.pause && ~prev_in.pause;
+
+    
     switch game.state
-        case 'menu'
-            % - any key -> state = 'playing', game = newGame(cfg) keeping highScore
-        case 'playing'
+        % TODO: Implement the individuals layouts afterwards
+        case "menu"
+            % - any key -> state = "playing", game = newGame(cfg) keeping highScore
+        case "playing"
             game.frameCount = game.frameCount + 1;
             game = updateWorld(game, in, cfg);
             game = updateQuiz(game, in, cfg);
             game = endConditions(game, cfg);
-            % - in.pause -> state = 'paused'
-        case 'paused'
-            % - in.pause again -> state = 'playing'
-        case 'gameover'
+
+            %
+            if pause_pressed && game.state == "playing"
+                game.state = "paused";
+            end
+        case "paused"
+            if pause_pressed
+                game.state = "playing";
+            end
+        case "gameover"
             % - save the high score once on entry, not every frame
-            % - any key -> state = 'results'
-        case 'win'
+            % - any key -> state = "results"
+        case "win"
             % - same as gameover, different message
-        case 'results'
-            % - any key -> state = 'menu', restart from the highest band reached
+        case "results"
+            % - any key -> state = "menu", restart from the highest band reached
     end
 
-    % 3. DISPLAY --------------------------------------------------------
+    % Store previous input
+    prev_in = in;
+
+    % 3. DISPLAY 
     % - renderFrame paints the playfield, drawPanel paints the right-hand
     %   panel and any full-screen state over the top.
     % - Neither of them may assign into game. If one needs a value, it is
@@ -95,47 +71,39 @@ while true
 
     % - Fixed frame cap. Keep the pause last so input, logic and drawing
     %   all happen in the same slice.
-    pause(cfg.FRAME_SECONDS);
+    pause(cfg.FRAME_SECONDS - toc(frame_start));
 end
 
 saveHighScore(max(game.score, game.highScore));
 
-
-% ======================================================================
 function in = readInput(scene)
-% READINPUT  Turn the figure's key state into an input struct.
-%
-% INPUT
-%   - scene : simpleGameEngine object (its my_figure holds the key state)
-%
-% OUTPUT
-%   - in : struct, see state.txt section 3
-%
-% LOGIC
-%   - key = guidata(scene.my_figure). It is 0 or empty when no key is down,
-%     and a char array such as 'leftarrow' while one is held.
-%   - Start with every field false / 0, then set the one that matches.
-%     Never return a partly built struct: downstream code reads every field.
-%   - Map: leftarrow -> left, rightarrow -> right, space -> fire,
-%     p -> pause, escape -> quit, 1/2/3 -> choice.
-%   - choice is 0 when no answer key is down, otherwise 1, 2 or 3.
-%
-% CONSTRAINTS
-%   - guidata repeats while a key is held, so a key that should fire once
-%     per press (pause, choice) is de-bounced by the caller comparing
-%     against the previous frame, not here.
-%   - This is the only function in the program allowed to touch the
-%     keyboard. If polling replaces KeyPressFcn later, only this changes.
 
-    in = struct('left', false, 'right', false, 'fire', false, ...
-            'pause', false, 'quit', false, 'choice', 0, 'anyKey', false);
+    %  Turn the figure's key state into an input struct.
+    in = struct( ...
+        'left', false, ...
+        'right', false, ...
+        'fire', false, ...
+        'pause', false, ...
+        'quit', false, ...
+        'choice', 0, ...
+        'anyKey', false );
+
+    % The figure is only created by the first drawScene call.
+    if isempty(scene.my_figure)
+        return;
+    end
+    % Closing the window ends the game.
+    if ~isvalid(scene.my_figure)
+        in.quit = true;
+        return;
+    end
 
     key = guidata(scene.my_figure);
 
     if ischar(key) % Checks if key is char vector instead of number
         in.anyKey = true;
         switch key 
-            case 'leftarraow', in.left = true;
+            case 'leftarrow', in.left = true;
             case 'rightarrow', in.right = true;
             case 'space', in.fire = true;
             case 'p', in.pause = true;
@@ -157,7 +125,7 @@ function game = newGame(cfg)
 %   - game : struct, see state.txt section 2
 %
 % LOGIC
-%   - state = 'menu', frameCount = 0.
+%   - state = "menu" (a string, not a char), frameCount = 0.
 %   - player at row cfg.PLAYER_ROW, centred in the playfield, hp and shield
 %     from cfg.START_HP and cfg.START_SHIELD, invuln = 0.
 %   - bullets: empty parallel vectors, NOT an empty struct array. Use
@@ -171,7 +139,7 @@ function game = newGame(cfg)
 %   - Every field listed in state.txt must exist here, even when empty.
 %     A field created later in the run is the main source of crashes.
 
-    game.state = 'playing'; % Set to playing as menu is not implememted yet
+    game.state = "playing"; % Set to playing as menu is not implememted yet
     game.frameCount = 0;
 
     shape = cfg.SHAPE.player;
@@ -181,42 +149,61 @@ function game = newGame(cfg)
     player_col = round(col_range / 2) - floor(player_width / 2); % Sets player shape to the middle of that col range
 
     game.player = struct( ...
-        'row', cfg.player.row, ...
+        'row', cfg.PLAYER_ROW, ...
         'col', player_col, ...
         'hp', cfg.START_HP, ...
         'shield', cfg.START_SHIELD, ...
         'invuln', 0, ...
+        'fireCooldown', 0, ...
         'shape', shape, ...
         'penalty', 0 );
 
+    game.bullets = struct( ...
+        'row', zeros(1,0), ...
+        'col', zeros(1,0), ...
+        'dir', zeros(1,0), ...
+        'owner', zeros(1,0), ...
+        'decoy', false(1,0) );
+
+    game.enemies = struct( ...
+        'row', {}, ...
+        'col', {}, ...
+        'hp', {}, ...
+        'shape', {}, ...
+        'pattern', {}, ...
+        'phase', {}, ...
+        'fireAt', {}, ...
+        'isBoss', {} );
+
+    game.quiz = struct( ...
+        'active', false, ...
+        'prompt', '', ...
+        'options', {{'', '', ''}}, ...
+        'answer', 1, ...
+        'mechanic', 'move', ...
+        'timeLeft', 0, ...
+        'timeTotal', 0, ...
+        'solution', '', ...
+        'band', 1, ...
+        'qInBand', 0, ...
+        'missStreak', 0, ...
+        'typed', '' );
+
+    game.score = 0;
+    game.highScore = 0;
+    game.level = 1;
+    game.message = '';
+    game.messageFrames = 0;
 end
 
 
 function hs = loadHighScore()
-% LOADHIGHSCORE  Read highscore.txt from the game folder.
-%
-% OUTPUT
-%   - hs : double, 0 when the file is missing or unreadable
-%
-% LOGIC
-%   - exist('highscore.txt','file') first; return 0 if absent.
-%   - Read one number. Wrap in try/catch and return 0 on any error, so a
-%     corrupt file never stops the game from starting.
-
-hs = 0;
+    hs = 0;
 end
 
 
 function saveHighScore(hs)
-% SAVEHIGHSCORE  Write highscore.txt.
-%
-% INPUT
-%   - hs : double, the score to store
-%
-% LOGIC
-%   - Write the single number, plus the concepts mastered on the next line
-%     once progression tracks them.
-%   - Only call this on game over, win and exit. Not every frame.
+
 end
 
 
@@ -227,11 +214,16 @@ function game = endConditions(game, cfg)
 %   - game : struct in, same struct out with state possibly changed
 %
 % LOGIC
-%   - player.hp <= 0            -> state = 'gameover'
-%   - final band cleared and the boss is dead -> state = 'win'
+%   - player.hp <= 0            -> state = "gameover"
+%   - final band cleared and the boss is dead -> state = "win"
 %   - otherwise leave state alone
 %
 % WHY HERE
 %   - State transitions belong to the file that owns the state machine.
 %   - updateWorld decides damage; it does not decide what damage means.
+
+    if game.player.hp <= 0
+        game.state = "gameover";
+    end
+    % TODO: 'win' once the boss and bands exist
 end
