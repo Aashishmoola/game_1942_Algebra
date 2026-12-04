@@ -1,30 +1,38 @@
 function [bg, fg] = renderFrame(game, cfg)
-% Build the two sprite grids for this frame's playfield.
+% Build the two sprite grids for this frame's playfield and HUD
 
+    %% Fill the playfield and HUD bg with resp sprites
     bg = cfg.SPR.ocean * ones(cfg.NUM_ROWS, cfg.NUM_COLS); % Fill with bg sprite
     bg(cfg.HUD_ROW0:cfg.HUD_DIVIDER_ROW - 1, 1:cfg.DIVIDER_COL) = cfg.SPR.hudBg; % HUD strip backdrop
 
-    % Scrolling bg 
+    % Scrolling bg consts
     map_h      = size(cfg.BG_MAP, 1);                 % 224 map rows
     field_rows = cfg.FIELD_ROW0:cfg.NUM_ROWS - 1;     % screen rows 5 - 29
     field_cols = 2:cfg.DIVIDER_COL - 1;               % screen cols 2 - 39, BG_MAP's width
 
-    % Map rows scrolled so far. Grows by 1 every bgScroll frames.
-    scroll = mod(floor(game.frameCount / cfg.CADENCE.bgScroll), map_h);
+    % Scroll speed in frames/sec
+    scroll_speed = floor(game.frameCount / cfg.CADENCE.bgScroll); % Floor to use in mod
 
-    % Map row shown on each screen row, top to bottom. Subtracting scroll
-    % moves the window up the map; mod wraps it; +1 for 1-based indexing.
+    % Number of rows scrolled, use mod to loop back
+    scroll = mod(scroll_speed, map_h);
+
+    % Map row shown (0 - 24) screen rows
+    % Subtracting scroll moves the window up the map; mod -> neg numbers start backwards
+    %  +1 for 1-based indexing.
     map_rows = mod((0:numel(field_rows) - 1) - scroll, map_h) + 1;
 
+    % Index bg mat with map_rows, get all cols
     bg(field_rows, field_cols) = cfg.BG_MAP(map_rows, :);
+
+    % Build all the walls
     bg([1 end], :) = cfg.SPR.wall; % Top and bottom
     bg(:, [1 end]) = cfg.SPR.wall; % Left and right wall
     bg(:, cfg.DIVIDER_COL) = cfg.SPR.wall; % Divider wall
     bg(cfg.HUD_DIVIDER_ROW, 1:cfg.DIVIDER_COL) = cfg.SPR.wall; % Wall under the HUD strip
 
-%   2. Foreground, cleared then painted in PAINTER'S ORDER enemies -
+    %% Render foreground Order: enemies -> bullets -> player 
 
-    % Create the blank sprite bg 
+    % Create the blank sprite fg
     fg = cfg.SPR.blank * ones(cfg.NUM_ROWS, cfg.NUM_COLS);
 
     % Render the enemies
@@ -33,7 +41,6 @@ function [bg, fg] = renderFrame(game, cfg)
     end
 
     % Render all the bullets (Parallel vectors)
-
     for b_index = 1:numel(game.bullets.row)
 
         % Get the row and col, round as they have subunit precision and not using cellsOf
@@ -63,7 +70,7 @@ function [bg, fg] = renderFrame(game, cfg)
         player_drawn.shape = cfg.SHAPE.playerShield;
     end
 
-    % Render the player on the playField
+    % Render the player 
     fg = stamp(fg, player_drawn, cfg);
 
 end

@@ -79,7 +79,7 @@ cfg.ENEMY.SWEEP_RATE   = 0.1;    % radians of phase per frame
 cfg.ENEMY.DECOY_CHANCE = 0.25;   % fraction of enemy shots that are harmless
 
 %%  Rules 
-cfg.FRAME_SECONDS = 0.05;
+cfg.FRAME_SECONDS = 0.10;   
 cfg.START_HP      = 3;
 cfg.START_SHIELD  = 0;
 cfg.MAX_SHIELD    = 3;

@@ -13,6 +13,7 @@ game  = newGame(cfg);
 %% Frame loop 
 % Last frame's input, so a held key can be told apart from a new press.
 % Need to initalise input for first run
+
 prev_in = readInput(scene);
 
 while true
@@ -59,26 +60,18 @@ while true
     % Store previous input
     prev_in = in;
 
-    % 3. DISPLAY 
-    % - renderFrame paints the playfield, drawPanel paints the right-hand
-    %   panel and any full-screen state over the top.
-    % - Neither of them may assign into game. If one needs a value, it is
-    %   already in game; if it is not, it belongs in the logic block above.
-    % - drawScene is called exactly once per frame, always last.
+    % Display all the entities
     [bg, fg] = renderFrame(game, cfg);
     [bg, fg] = drawPanel(bg, fg, game, cfg);
     drawScene(scene, bg, fg);
 
-    % - Fixed frame cap. Keep the pause last so input, logic and drawing
-    %   all happen in the same slice.
+    % - Dynamic pause to ensure fixed frame cap.
     pause(cfg.FRAME_SECONDS - toc(frame_start));
 end
 
-saveHighScore(max(game.score, game.highScore));
 
 function in = readInput(scene)
-
-    %  Turn the figure's key state into an input struct.
+%  Turn the figure's key state into an input struct.
     in = struct( ...
         'left', false, ...
         'right', false, ...
@@ -116,29 +109,7 @@ end
 
 
 function game = newGame(cfg)
-% NEWGAME  Build a fresh game struct at the start of a run.
-%
-% INPUT
-%   - cfg : struct from gameConfig
-%
-% OUTPUT
-%   - game : struct, see state.txt section 2
-%
-% LOGIC
-%   - state = "menu" (a string, not a char), frameCount = 0.
-%   - player at row cfg.PLAYER_ROW, centred in the playfield, hp and shield
-%     from cfg.START_HP and cfg.START_SHIELD, invuln = 0.
-%   - bullets: empty parallel vectors, NOT an empty struct array. Use
-%     zeros(1,0) so the vectorised updates still work on an empty set.
-%   - enemies: 1x0 struct array with every field named, so enemies(end+1)
-%     works without a field-mismatch error later.
-%   - quiz: inactive, band 1, qInBand 0, missStreak 0.
-%   - score 0, level 1, highScore 0 (main overwrites it from disk).
-%
-% CONSTRAINTS
-%   - Every field listed in state.txt must exist here, even when empty.
-%     A field created later in the run is the main source of crashes.
-
+% Build a fresh game struct at the start of a run.
     game.state = "playing"; % Set to playing as menu is not implememted yet
     game.frameCount = 0;
 
@@ -208,22 +179,9 @@ end
 
 
 function game = endConditions(game, cfg)
-% ENDCONDITIONS  Decide whether the run is over.
-%
-% INPUT / OUTPUT
-%   - game : struct in, same struct out with state possibly changed
-%
-% LOGIC
-%   - player.hp <= 0            -> state = "gameover"
-%   - final band cleared and the boss is dead -> state = "win"
-%   - otherwise leave state alone
-%
-% WHY HERE
-%   - State transitions belong to the file that owns the state machine.
-%   - updateWorld decides damage; it does not decide what damage means.
-
+% Decide whether the run is over.
     if game.player.hp <= 0
         game.state = "gameover";
     end
-    % TODO: 'win' once the boss and bands exist
+    % TODO: when the player wins the game (completes all algebra questions)
 end
